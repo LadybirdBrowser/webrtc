@@ -87,6 +87,27 @@ async fn test_stream_amount_on_buffered_amount_low() -> Result<()> {
 }
 
 #[tokio::test]
+async fn test_stream_read_shutdown_releases_receive_window() -> Result<()> {
+    let stream = create_test_stream();
+    let chunk = |tsn| ChunkPayloadData {
+        tsn,
+        unordered: true,
+        beginning_fragment: true,
+        ending_fragment: true,
+        user_data: Bytes::from_static(b"data"),
+        payload_type: PayloadProtocolIdentifier::Binary,
+        ..Default::default()
+    };
+
+    stream.handle_data(chunk(1)).await;
+    assert_eq!(stream.get_num_bytes_in_reassembly_queue().await, 4);
+    stream.shutdown(Shutdown::Read).await?;
+    stream.handle_data(chunk(2)).await;
+    assert_eq!(stream.get_num_bytes_in_reassembly_queue().await, 0);
+    Ok(())
+}
+
+#[tokio::test]
 async fn test_stream() -> std::result::Result<(), io::Error> {
     let (awake_write_loop_ch_tx, _awake_write_loop_ch_rx) = mpsc::channel(1);
     let s = Stream::new(

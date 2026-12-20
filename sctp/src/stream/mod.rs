@@ -203,6 +203,9 @@ impl Stream {
     pub(crate) async fn handle_data(&self, pd: ChunkPayloadData) {
         let readable = {
             let mut reassembly_queue = self.reassembly_queue.lock().await;
+            if self.read_shutdown.load(Ordering::SeqCst) {
+                return;
+            }
             if reassembly_queue.push(pd) {
                 let readable = reassembly_queue.is_readable();
                 log::debug!("[{}] reassemblyQueue readable={}", self.name, readable);
@@ -383,6 +386,7 @@ impl Stream {
             && !self.read_shutdown.swap(true, Ordering::SeqCst)
         {
             self.read_notifier.notify_waiters();
+            *self.reassembly_queue.lock().await = ReassemblyQueue::new(self.stream_identifier);
         }
 
         if how == Shutdown::Both

@@ -101,7 +101,12 @@ impl DataChannel {
 
         stream.set_default_payload_type(PayloadProtocolIdentifier::Binary);
 
-        Self::server(stream, config).await
+        let result = Self::server(Arc::clone(&stream), config).await;
+        if result.is_err() {
+            // https://www.rfc-editor.org/rfc/rfc8832#section-6
+            stream.shutdown(Shutdown::Both).await?;
+        }
+        result
     }
 
     /// Client opens a data channel over an SCTP stream
