@@ -27,10 +27,12 @@ pub struct Config {
     /// signature_schemes contains the signature and hash schemes that the peer requests to verify.
     pub signature_schemes: Vec<SignatureScheme>,
 
-    /// srtp_protection_profiles are the supported protection profiles
-    /// Clients will send this via use_srtp and assert that the server properly responds
-    /// Servers will assert that clients send one of these profiles and will respond as needed
+    /// SRTP protection profiles to offer or accept.
     pub srtp_protection_profiles: Vec<SrtpProtectionProfile>,
+
+    /// Allow DTLS without SRTP if the server omits use_srtp or, as a server,
+    /// omit use_srtp if no offered profile matches (RFC 5764 section 4.1.1).
+    pub allow_missing_srtp: bool,
 
     /// client_auth determines the server's policy for
     /// TLS Client Authentication. The default is NoClientCert.
@@ -111,6 +113,7 @@ impl Default for Config {
             cipher_suites: vec![],
             signature_schemes: vec![],
             srtp_protection_profiles: vec![],
+            allow_missing_srtp: false,
             client_auth: ClientAuthType::default(),
             extended_master_secret: ExtendedMasterSecretType::default(),
             flight_interval: Duration::default(),

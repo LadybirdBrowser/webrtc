@@ -243,6 +243,7 @@ impl DTLSConn {
             local_cipher_suites,
             local_signature_schemes,
             extended_master_secret: config.extended_master_secret,
+            allow_missing_srtp: config.allow_missing_srtp,
             local_srtp_protection_profiles: config.srtp_protection_profiles.clone(),
             server_name,
             client_auth: config.client_auth,

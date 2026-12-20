@@ -414,7 +414,7 @@ pub enum Error {
     #[error("{0}")]
     Sdp(#[from] sdp::Error),
     #[error("{0}")]
-    Interceptor(#[from] interceptor::Error),
+    Interceptor(#[source] interceptor::Error),
     #[error("{0}")]
     Rtcp(#[from] rtcp::Error),
     #[error("{0}")]
@@ -450,6 +450,17 @@ impl<T> From<MpscSendError<T>> for Error {
     }
 }
 
+impl From<interceptor::Error> for Error {
+    fn from(err: interceptor::Error) -> Self {
+        if let interceptor::Error::Util(ref inner) = err {
+            if let Some(Error::ErrNoSRTPProtectionProfile) = inner.downcast_ref::<Error>() {
+                return Error::ErrNoSRTPProtectionProfile;
+            }
+        }
+        Error::Interceptor(err)
+    }
+}
+
 impl From<Error> for interceptor::Error {
     fn from(e: Error) -> Self {
         // this is a bit lol, but we do preserve the stack trace
@@ -471,7 +482,14 @@ pub fn flatten_errs(errs: Vec<impl Into<Error>>) -> Result<()> {
     if errs.is_empty() {
         Ok(())
     } else {
-        let errs_strs: Vec<String> = errs.into_iter().map(|e| e.into().to_string()).collect();
+        let errs: Vec<Error> = errs.into_iter().map(Into::into).collect();
+        if errs
+            .iter()
+            .all(|e| matches!(e, Error::ErrNoSRTPProtectionProfile))
+        {
+            return Err(Error::ErrNoSRTPProtectionProfile);
+        }
+        let errs_strs: Vec<String> = errs.iter().map(ToString::to_string).collect();
         Err(Error::new(errs_strs.join("\n")))
     }
 }

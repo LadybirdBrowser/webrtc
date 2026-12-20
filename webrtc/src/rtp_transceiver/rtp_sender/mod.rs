@@ -593,7 +593,8 @@ impl RTCRtpSender {
         b: &mut [u8],
     ) -> Result<(Vec<Box<dyn rtcp::packet::Packet + Send + Sync>>, Attributes)> {
         tokio::select! {
-            _ = self.wait_for_send() => {
+            result = self.transport.wait_for_media(self.wait_for_send()) => {
+                result?;
                 let rtcp_interceptor = {
                     let track_encodings = self.track_encodings.lock().await;
                     track_encodings.first().map(|e|e.rtcp_interceptor.clone())
@@ -625,7 +626,8 @@ impl RTCRtpSender {
         rid: &str,
     ) -> Result<(Vec<Box<dyn rtcp::packet::Packet + Send + Sync>>, Attributes)> {
         tokio::select! {
-            _ = self.wait_for_send() => {
+            result = self.transport.wait_for_media(self.wait_for_send()) => {
+                result?;
                 let rtcp_interceptor = {
                     let track_encodings = self.track_encodings.lock().await;
                     track_encodings.iter().find(|e| e.track.rid() == Some(rid)).map(|e| e.rtcp_interceptor.clone())
