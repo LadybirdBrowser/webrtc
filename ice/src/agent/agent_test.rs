@@ -185,6 +185,24 @@ async fn test_agent_get_stats() -> Result<()> {
     assert_eq!(agent_b.get_bytes_received(), 10);
     assert_eq!(agent_b.get_bytes_sent(), 0);
 
+    let pairs_a = agent_a.get_candidate_pairs_stats().await;
+    let pairs_b = agent_b.get_candidate_pairs_stats().await;
+    let sent = pairs_a.iter().find(|p| p.nominated).unwrap();
+    let received = pairs_b.iter().find(|p| p.nominated).unwrap();
+    assert_eq!((sent.packets_sent, sent.bytes_sent), (1, 10));
+    assert_eq!(
+        (received.packets_received, received.bytes_received),
+        (1, 10)
+    );
+    assert_eq!((sent.packets_received, received.packets_sent), (0, 0));
+    for pair in [sent, received] {
+        assert!(pair.responses_received > 0);
+        assert!(pair.requests_sent >= pair.responses_received);
+        assert!(pair.current_round_trip_time > 0.0);
+        assert!(pair.total_round_trip_time >= pair.current_round_trip_time);
+        assert!(pair.total_round_trip_time < pair.responses_received as f64);
+    }
+
     Ok(())
 }
 

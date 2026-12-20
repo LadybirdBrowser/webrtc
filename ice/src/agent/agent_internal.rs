@@ -976,6 +976,9 @@ impl AgentInternal {
 
             if let Some(rc) = &remote_candidate {
                 self.handle_binding_request(m, local, rc).await;
+                if let Some(pair) = self.find_pair(local, rc).await {
+                    pair.stats.lock().requests_received += 1;
+                }
             }
         }
 
@@ -990,13 +993,30 @@ impl AgentInternal {
         &self,
         local: &Arc<dyn Candidate + Send + Sync>,
         remote: SocketAddr,
+        size: usize,
     ) -> bool {
-        self.find_remote_candidate(local.network_type(), remote)
+        let Some(candidate) = self
+            .find_remote_candidate(local.network_type(), remote)
             .await
-            .is_some_and(|remote_candidate| {
-                remote_candidate.seen(false);
-                true
-            })
+        else {
+            return false;
+        };
+        candidate.seen(false);
+        let pair = match self.agent_conn.get_selected_pair() {
+            Some(pair)
+                if Arc::ptr_eq(&pair.local, local) && Arc::ptr_eq(&pair.remote, &candidate) =>
+            {
+                Some(pair)
+            }
+            _ => self.find_pair(local, &candidate).await,
+        };
+        if let Some(pair) = pair {
+            let mut stats = pair.stats.lock();
+            stats.packets_received = stats.packets_received.saturating_add(1);
+            stats.bytes_received += size as u64;
+            stats.last_packet_received_timestamp = Instant::now();
+        }
+        true
     }
 
     /// Sets the credentials of the remote agent.
@@ -1031,7 +1051,20 @@ impl AgentInternal {
             tokio::time::timeout(STUN_SEND_TIMEOUT, write).await
         };
         match result {
-            Ok(Ok(_)) => {}
+            Ok(Ok(_)) => {
+                if let Some(pair) = self.find_pair(local, remote).await {
+                    let mut stats = pair.stats.lock();
+                    if msg.typ.class == CLASS_REQUEST {
+                        stats.requests_sent += 1;
+                        stats.last_request_timestamp = Instant::now();
+                        if stats.requests_sent == 1 {
+                            stats.first_request_timestamp = stats.last_request_timestamp;
+                        }
+                    } else if msg.typ.class == CLASS_SUCCESS_RESPONSE {
+                        stats.responses_sent += 1;
+                    }
+                }
+            }
             Ok(Err(err)) => {
                 log::trace!(
                     "[{}]: failed to send STUN message: {}",
@@ -1204,7 +1237,7 @@ impl AgentInternal {
             } else {
                 self.handle_inbound(&mut m, c, src_addr).await;
             }
-        } else if !self.validate_non_stun_traffic(c, src_addr).await {
+        } else if !self.validate_non_stun_traffic(c, src_addr, buf.len()).await {
             log::warn!(
                 "[{}]: Discarded message, not a valid remote candidate",
                 self.get_name(),
